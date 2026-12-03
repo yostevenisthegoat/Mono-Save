@@ -1,0 +1,167 @@
+name: Build and Release APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build APK & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Verify Java Environment
+        run: java -version
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Create Temporary Debug Keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Accept Android SDK Licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Extract App Metadata and Rename APK
+        run: |
+          APP_DISPLAY_NAME=$(sed -n 's/.*<string name="app_name">\([^<]*\)<\/string>.*/\1/p' app/src/main/res/values/strings.xml | head -n 1 | xargs)
+          if [ -z "$APP_DISPLAY_NAME" ]; then
+            APP_DISPLAY_NAME=$(sed -n 's/.*rootProject\.name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' settings.gradle.kts | head -n 1 | xargs)
+          fi
+          APP_DISPLAY_NAME=${APP_DISPLAY_NAME:-Mono Save}
+          APP_NAME=$(echo "$APP_DISPLAY_NAME" | tr -d '[:space:]')
+
+          APP_VERSION=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1 | xargs)
+          APP_VERSION=${APP_VERSION:-1.0.0}
+
+          SOURCE_APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name "*.apk" | head -n 1)
+          if [ -z "$SOURCE_APK" ]; then
+            echo "No APK found in app/build/outputs/apk/debug"
+            exit 1
+          fi
+
+          APK_FILENAME="${APP_NAME}-v${APP_VERSION}.apk"
+          cp "$SOURCE_APK" "$APK_FILENAME"
+
+          echo "APP_DISPLAY_NAME=$APP_DISPLAY_NAME" >> "$GITHUB_ENV"
+          echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "APK_FILENAME=$APK_FILENAME" >> "$GITHUB_ENV"
+
+          echo "Built and renamed APK: $APK_FILENAME"
+
+      - name: Generate Categorized Release Notes
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -n "$LAST_TAG" ]; then
+            COMMITS=$(git log "${LAST_TAG}..HEAD" --pretty=format:"%s" --no-merges)
+          else
+            COMMITS=$(git log -n 25 --pretty=format:"%s" --no-merges)
+          fi
+
+          FEATURES=""
+          IMPROVEMENTS=""
+          FIXES=""
+          OTHER=""
+
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            lower=$(echo "$line" | tr '[:upper:]' '[:lower:]')
+            case "$lower" in
+              feat*|add*|new*|feature*)
+                FEATURES="${FEATURES}- ${line}"$'\n'
+                ;;
+              fix*|bug*|hotfix*|patch*|crash*|resolve*)
+                FIXES="${FIXES}- ${line}"$'\n'
+                ;;
+              perf*|improve*|refactor*|ui*|style*|update*|enhance*|chore*|docs*|build*)
+                IMPROVEMENTS="${IMPROVEMENTS}- ${line}"$'\n'
+                ;;
+              *)
+                OTHER="${OTHER}- ${line}"$'\n'
+                ;;
+            esac
+          done <<< "$COMMITS"
+
+          {
+            echo "[![Open Source](https://img.shields.io/badge/Open%20Source-Apache%202.0-blue.svg)](https://github.com/${{ github.repository }}/blob/main/LICENSE)"
+            echo ""
+            echo "## What's New"
+            echo ""
+            if [ -n "$FEATURES" ]; then
+              echo "### ✨ What's New / New Features"
+              printf "%s\n" "$FEATURES"
+            fi
+            if [ -n "$IMPROVEMENTS" ] || [ -n "$OTHER" ]; then
+              echo "### ⚡ Improvements & Performance"
+              printf "%s%s\n" "$IMPROVEMENTS" "$OTHER"
+            fi
+            if [ -n "$FIXES" ]; then
+              echo "### 🐛 Bug Fixes & Stability"
+              printf "%s\n" "$FIXES"
+            fi
+            if [ -z "$FEATURES" ] && [ -z "$IMPROVEMENTS" ] && [ -z "$FIXES" ] && [ -z "$OTHER" ]; then
+              echo "### ✨ What's New / New Features"
+              echo "- Initial automated APK release for ${APP_DISPLAY_NAME} v${APP_VERSION}."
+              echo ""
+            fi
+            echo "---"
+            echo "**Commit:** \`${{ github.sha }}\`"
+            echo "**APK Asset:** \`${APK_FILENAME}\`"
+          } > release_notes.md
+
+          cat release_notes.md
+
+      - name: Upload Actions Artifact Backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-v${{ env.APP_VERSION }}
+          path: ${{ env.APK_FILENAME }}
+
+      - name: Publish to Public GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${APP_VERSION}-build-${{ github.run_number }}"
+          TITLE="${APP_DISPLAY_NAME} v${APP_VERSION} (Build #${{ github.run_number }})"
+          gh release create "$TAG" \
+            "$APK_FILENAME" \
+            --title "$TITLE" \
+            --notes-file release_notes.md \
+            --latest
