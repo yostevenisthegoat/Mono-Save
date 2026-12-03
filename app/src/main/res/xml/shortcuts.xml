@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_save"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_quick_save_short"
+        android:shortcutLongLabel="@string/shortcut_quick_save_long">
+        <intent
+            android:action="com.aistudio.monosave.ACTION_QUICK_SAVE"
+            android:targetPackage="com.aistudio.monosave.k7x9p2"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_media"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="com.aistudio.monosave.ACTION_SCAN_MEDIA"
+            android:targetPackage="com.aistudio.monosave.k7x9p2"
+            android:targetClass="com.example.MainActivity" />
+    </shortcut>
+</shortcuts>

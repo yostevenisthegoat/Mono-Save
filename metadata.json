@@ -1,0 +1,6 @@
+{
+  "name": "Mono Save",
+  "description": "Save anything. Find everything. Offline-first personal digital library for links, screenshots, and screen recordings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

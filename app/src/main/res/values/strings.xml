@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Mono Save</string>
+    <string name="app_tagline">Save anything. Find everything.</string>
+    <string name="app_subtitle">Your personal digital library</string>
+    <string name="shortcut_quick_save_short">Quick Save</string>
+    <string name="shortcut_quick_save_long">Quick Save Link or Note</string>
+    <string name="shortcut_scan_short">Scan Media</string>
+    <string name="shortcut_scan_long">Scan Screenshots Folder</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_collections">Collections</string>
+    <string name="nav_timeline">Timeline</string>
+    <string name="nav_screenshots">Screenshots</string>
+    <string name="nav_settings">Settings</string>
+</resources>
